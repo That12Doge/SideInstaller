@@ -1,0 +1,45 @@
+name: Build SideInstaller 2.5.0 probe
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: FrizzleM/SideInstaller
+          ref: refs/tags/v2.5.0
+          persist-credentials: false
+      - name: Apply Amethyst startup probe correction
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('ios-app/JIT.swift')
+          source = path.read_text()
+          old = 'try registers.set(0, 0xE000_0069)'
+          new = 'try registers.set(0, 0x6900_00E0)'
+          assert source.count(old) == 1
+          path.write_text(source.replace(old, new))
+          PY
+          git diff --check
+          git diff -- ios-app/JIT.swift
+      - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          rustup target add aarch64-apple-ios
+      - name: Build unsigned IPA
+        env:
+          VERSION: '2.5.0'
+          OUTPUT: build/SideInstaller-2.5.0-probe-only.ipa
+        run: bash scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideInstaller-2.5.0-probe-only
+          path: build/SideInstaller-2.5.0-probe-only.ipa
+          if-no-files-found: error
+          retention-days: 14
